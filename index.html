@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>RemoteLink — Contrôle PC</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg:         #04080f;
+      --bg2:        #080d18;
+      --surface:    #0c1525;
+      --surface2:   #111d30;
+      --border:     #1a2f50;
+      --border-hi:  #2a4878;
+      --blue:       #3d9bff;
+      --blue-dim:   #3d9bff22;
+      --cyan:       #00e5ff;
+      --cyan-dim:   #00e5ff18;
+      --green:      #00ff9d;
+      --green-dim:  #00ff9d18;
+      --amber:      #ffb700;
+      --red:        #ff4757;
+      --text:       #b8ceea;
+      --text-hi:    #e0eeff;
+      --text-dim:   #4a6080;
+      --mono:       'IBM Plex Mono', monospace;
+      --sans:       'IBM Plex Sans', sans-serif;
+    }
+
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html, body {
+      width: 100%; height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 15px;
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+
+    /* ─── NOISE OVERLAY ─────────────────────────────────── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 0;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none;
+    }
+
+    /* ─── LAYOUT ─────────────────────────────────────────── */
+    #app {
+      position: relative; z-index: 1;
+      min-height: 100vh;
+      display: flex; flex-direction: column;
+    }
+
+    /* ─── HEADER ─────────────────────────────────────────── */
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 18px 28px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg2);
+      position: sticky; top: 0; z-index: 100;
+    }
+    .logo {
+      display: flex; align-items: center; gap: 12px;
+      font-family: var(--mono); font-size: 17px; font-weight: 700;
+      color: var(--text-hi); text-decoration: none;
+    }
+    .logo-icon {
+      width: 34px; height: 34px;
+      background: linear-gradient(135deg, var(--blue), var(--cyan));
+      border-radius: 8px;
+      display: grid; place-items: center;
+      font-size: 18px;
+    }
+    .logo span { color: var(--cyan); }
+
+    .mode-toggle {
+      display: flex; gap: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px; padding: 4px;
+    }
+    .mode-btn {
+      padding: 7px 18px; border: none; cursor: pointer;
+      border-radius: 6px; font-family: var(--mono); font-size: 12px;
+      font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase;
+      background: transparent; color: var(--text-dim);
+      transition: all .2s; user-select: none;
+    }
+    .mode-btn.active {
+      background: var(--blue); color: #fff;
+      box-shadow: 0 0 18px var(--blue-dim);
+    }
+
+    /* ─── MAIN PANELS ─────────────────────────────────────── */
+    main { flex: 1; padding: 32px 24px; max-width: 860px; margin: 0 auto; width: 100%; }
+
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    /* ─── CARD ────────────────────────────────────────────── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px; padding: 28px;
+      margin-bottom: 20px;
+    }
+    .card-title {
+      font-family: var(--mono); font-size: 11px; font-weight: 600;
+      letter-spacing: 2px; text-transform: uppercase; color: var(--text-dim);
+      margin-bottom: 20px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .card-title::before {
+      content: '//'; color: var(--blue); font-size: 13px;
+    }
+
+    /* ─── CODE DISPLAY ────────────────────────────────────── */
+    .code-display {
+      display: flex; gap: 8px; justify-content: center;
+      margin: 24px 0;
+    }
+    .code-char {
+      width: 58px; height: 72px;
+      background: var(--bg2);
+      border: 1.5px solid var(--border-hi);
+      border-radius: 10px;
+      display: grid; place-items: center;
+      font-family: var(--mono); font-size: 30px; font-weight: 700;
+      color: var(--cyan);
+      text-shadow: 0 0 20px var(--cyan);
+      box-shadow: 0 0 24px var(--cyan-dim), inset 0 0 12px var(--cyan-dim);
+      transition: all .3s;
+    }
+
+    /* ─── QR BOX ──────────────────────────────────────────── */
+    .qr-area {
+      display: flex; align-items: center; gap: 28px;
+      padding: 20px;
+      background: var(--bg2);
+      border: 1px solid var(--border); border-radius: 12px;
+      margin: 16px 0;
+    }
+    #qr-container {
+      background: var(--surface2);
+      padding: 12px; border-radius: 8px;
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    #qr-container img, #qr-container canvas {
+      display: block; border-radius: 4px;
+    }
+    .qr-hint {
+      font-size: 13px; color: var(--text-dim); line-height: 1.7;
+    }
+    .qr-hint strong { color: var(--text); display: block; margin-bottom: 6px; font-size: 15px; }
+
+    /* ─── BUTTONS ─────────────────────────────────────────── */
+    .btn {
+      display: inline-flex; align-items: center; gap: 9px;
+      padding: 12px 24px; border-radius: 9px;
+      border: none; cursor: pointer; font-family: var(--mono);
+      font-size: 13px; font-weight: 600; letter-spacing: 0.5px;
+      transition: all .2s; user-select: none; text-transform: uppercase;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--blue), #5b78ff);
+      color: #fff; box-shadow: 0 4px 24px var(--blue-dim);
+    }
+    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 32px #3d9bff44; }
+    .btn-primary:active { transform: translateY(0); }
+    .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+    .btn-ghost {
+      background: transparent;
+      border: 1px solid var(--border-hi);
+      color: var(--text);
+    }
+    .btn-ghost:hover { background: var(--surface2); border-color: var(--blue); color: var(--blue); }
+
+    .btn-danger {
+      background: linear-gradient(135deg, #ff2244, #ff4757);
+      color: #fff; box-shadow: 0 4px 16px #ff475744;
+    }
+    .btn-danger:hover { transform: translateY(-1px); }
+
+    .btn-sm { padding: 8px 16px; font-size: 11px; }
+
+    /* ─── STATUS BAR ──────────────────────────────────────── */
+    .status-bar {
+      display: flex; align-items: center; gap: 10px;
+      padding: 12px 16px;
+      background: var(--bg2); border: 1px solid var(--border);
+      border-radius: 9px; font-family: var(--mono); font-size: 12px;
+      color: var(--text-dim); margin: 16px 0;
+    }
+    .status-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--text-dim); flex-shrink: 0;
+      transition: background .3s;
+    }
+    .status-bar.idle   .status-dot { background: var(--text-dim); }
+    .status-bar.waiting .status-dot { background: var(--amber); animation: pulse 1.5s infinite; }
+    .status-bar.connected .status-dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .status-bar.error .status-dot { background: var(--red); }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; } 50% { opacity: 0.3; }
+    }
+
+    /* ─── PREVIEW ─────────────────────────────────────────── */
+    .preview-wrap {
+      position: relative;
+      background: #000;
+      border: 1px solid var(--border);
+      border-radius: 10px; overflow: hidden;
+      aspect-ratio: 16/9;
+      max-height: 300px;
+    }
+    .preview-wrap video {
+      width: 100%; height: 100%; object-fit: contain; display: block;
+    }
+    .preview-overlay {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      background: var(--surface); gap: 10px;
+      font-family: var(--mono); font-size: 12px; color: var(--text-dim);
+    }
+    .preview-overlay svg { opacity: 0.3; }
+    #remote-cursor {
+      position: absolute; width: 22px; height: 22px;
+      pointer-events: none; z-index: 10;
+      transform: translate(-50%, -50%);
+      transition: left .05s, top .05s;
+    }
+    .click-ripple {
+      position: absolute; width: 40px; height: 40px;
+      border: 2px solid var(--cyan); border-radius: 50%;
+      pointer-events: none; z-index: 11;
+      animation: ripple .5s ease-out forwards;
+      transform: translate(-50%, -50%);
+    }
+    @keyframes ripple {
+      from { opacity: 1; transform: translate(-50%,-50%) scale(0.3); }
+      to   { opacity: 0; transform: translate(-50%,-50%) scale(1.5); }
+    }
+
+    /* ─── CODE INPUT (PHONE) ──────────────────────────────── */
+    .code-input-row {
+      display: flex; gap: 8px; justify-content: center; margin: 24px 0;
+    }
+    .code-input-char {
+      width: 52px; height: 64px;
+      background: var(--bg2); border: 1.5px solid var(--border-hi);
+      border-radius: 10px; text-align: center;
+      font-family: var(--mono); font-size: 26px; font-weight: 700;
+      color: var(--cyan); caret-color: var(--cyan);
+      outline: none; text-transform: uppercase;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    .code-input-char:focus {
+      border-color: var(--cyan);
+      box-shadow: 0 0 18px var(--cyan-dim);
+    }
+    .code-input-char::selection { background: var(--cyan-dim); }
+
+    /* ─── PHONE VIDEO FULL ────────────────────────────────── */
+    #phone-viewer {
+      position: fixed; inset: 0; z-index: 200;
+      background: #000;
+      display: none; flex-direction: column;
+    }
+    #phone-viewer.show { display: flex; }
+    #remote-video {
+      flex: 1; width: 100%; object-fit: contain;
+      display: block; touch-action: none;
+    }
+    .touch-dot {
+      position: fixed; width: 28px; height: 28px;
+      border: 2px solid var(--cyan); border-radius: 50%;
+      pointer-events: none; z-index: 300;
+      transform: translate(-50%,-50%);
+      background: var(--cyan-dim);
+      animation: fadeout .4s ease-out forwards;
+    }
+    @keyframes fadeout { to { opacity: 0; transform: translate(-50%,-50%) scale(1.6); } }
+
+    /* ─── PHONE TOOLBAR ───────────────────────────────────── */
+    .phone-toolbar {
+      display: flex; align-items: center; justify-content: space-around;
+      padding: 12px 16px; background: rgba(4,8,15,0.95);
+      border-top: 1px solid var(--border); flex-shrink: 0;
+      backdrop-filter: blur(12px);
+    }
+    .tool-btn {
+      display: flex; flex-direction: column; align-items: center; gap: 4px;
+      background: none; border: none; cursor: pointer;
+      color: var(--text-dim); font-family: var(--sans); font-size: 10px;
+      padding: 8px 12px; border-radius: 8px;
+      transition: all .2s;
+    }
+    .tool-btn:hover, .tool-btn:active { color: var(--cyan); background: var(--cyan-dim); }
+    .tool-btn svg { width: 22px; height: 22px; }
+
+    /* ─── KEYBOARD OVERLAY ────────────────────────────────── */
+    #kb-overlay {
+      position: fixed; inset: 0; z-index: 400;
+      background: rgba(4,8,15,0.85); backdrop-filter: blur(10px);
+      display: none; flex-direction: column; align-items: center; justify-content: flex-end;
+      padding-bottom: 20px;
+    }
+    #kb-overlay.show { display: flex; }
+    .kb-card {
+      background: var(--surface2); border: 1px solid var(--border-hi);
+      border-radius: 16px; padding: 20px; width: calc(100% - 32px); max-width: 500px;
+    }
+    .kb-title {
+      font-family: var(--mono); font-size: 11px; color: var(--text-dim);
+      letter-spacing: 2px; text-transform: uppercase; margin-bottom: 12px;
+    }
+    #kb-input {
+      width: 100%; padding: 12px 14px;
+      background: var(--bg2); border: 1px solid var(--border-hi);
+      border-radius: 8px; font-family: var(--sans); font-size: 16px;
+      color: var(--text-hi); outline: none;
+    }
+    #kb-input:focus { border-color: var(--cyan); }
+    .kb-actions { display: flex; gap: 10px; margin-top: 12px; }
+
+    /* ─── SCROLL INDICATOR ────────────────────────────────── */
+    .scroll-arrows {
+      display: flex; gap: 10px;
+    }
+
+    /* ─── GRID ROW ────────────────────────────────────────── */
+    .row { display: flex; gap: 12px; flex-wrap: wrap; }
+
+    /* ─── INSTRUCTION STEPS ───────────────────────────────── */
+    .steps { display: flex; flex-direction: column; gap: 14px; }
+    .step {
+      display: flex; align-items: flex-start; gap: 14px;
+      padding: 14px; background: var(--bg2);
+      border: 1px solid var(--border); border-radius: 10px;
+    }
+    .step-num {
+      width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0;
+      background: var(--blue-dim); border: 1px solid var(--blue);
+      display: grid; place-items: center;
+      font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--blue);
+    }
+    .step-text { font-size: 13px; color: var(--text-dim); line-height: 1.6; }
+    .step-text strong { color: var(--text); }
+
+    /* ─── BADGE ───────────────────────────────────────────── */
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px; border-radius: 20px; font-size: 11px;
+      font-family: var(--mono); font-weight: 600;
+    }
+    .badge-green { background: var(--green-dim); color: var(--green); }
+    .badge-amber { background: #ffb70020; color: var(--amber); }
+    .badge-blue  { background: var(--blue-dim); color: var(--blue); }
+
+    /* ─── NOTICE ──────────────────────────────────────────── */
+    .notice {
+      display: flex; gap: 10px; align-items: flex-start;
+      padding: 12px 14px; border-radius: 8px;
+      background: #ffb70010; border: 1px solid #ffb70030;
+      font-size: 12px; color: var(--text-dim); line-height: 1.6; margin-top: 12px;
+    }
+    .notice-icon { color: var(--amber); flex-shrink: 0; margin-top: 1px; }
+
+    /* ─── RESPONSIVE ──────────────────────────────────────── */
+    @media (max-width: 600px) {
+      header { padding: 14px 16px; }
+      .logo { font-size: 15px; }
+      .logo span.logo-tag { display: none; }
+      main { padding: 20px 14px; }
+      .card { padding: 18px; }
+      .code-char { width: 44px; height: 58px; font-size: 22px; }
+      .code-input-char { width: 42px; height: 56px; font-size: 22px; }
+      .qr-area { flex-direction: column; align-items: flex-start; }
+    }
+
+    /* ─── LOADING SPINNER ─────────────────────────────────── */
+    .spin {
+      display: inline-block; width: 14px; height: 14px;
+      border: 2px solid transparent; border-top-color: currentColor;
+      border-radius: 50%; animation: spin .7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ─── FADE IN ─────────────────────────────────────────── */
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .card { animation: fadeInUp .3s ease both; }
+    .card:nth-child(2) { animation-delay: .06s; }
+    .card:nth-child(3) { animation-delay: .12s; }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ═══════════════════════════════════ HEADER ══ -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">🖥</div>
+      Remote<span>Link</span><span class="logo-tag" style="color:var(--text-dim);font-weight:300;margin-left:2px;font-size:13px"> // v1.0</span>
+    </div>
+    <div class="mode-toggle">
+      <button class="mode-btn active" id="btn-pc"   onclick="switchMode('pc')">💻 PC</button>
+      <button class="mode-btn"        id="btn-phone" onclick="switchMode('phone')">📱 Smartphone</button>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- ══════════════════════════════════════ PC PANEL ══ -->
+    <div class="panel active" id="panel-pc">
+
+      <div class="card">
+        <div class="card-title">Code de connexion</div>
+        <p style="font-size:13px;color:var(--text-dim);margin-bottom:4px;">Partagez ce code avec votre smartphone. Il expire à chaque rechargement.</p>
+        <div class="code-display" id="pc-code-display">
+          <!-- chars injected by JS -->
+        </div>
+        <div class="qr-area">
+          <div id="qr-container"></div>
+          <div class="qr-hint">
+            <strong>📸 Scannez ou saisissez le code</strong>
+            Ouvrez <strong>cette même URL</strong> sur votre smartphone,
+            passez en mode <em>Smartphone</em> et entrez le code affiché ici.
+            <br><br>
+            <span class="badge badge-blue">🔒 P2P WebRTC chiffré</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Partage d'écran</div>
+        <div class="status-bar idle" id="pc-status">
+          <div class="status-dot"></div>
+          <span id="pc-status-text">En attente — lancez le partage puis connectez votre smartphone</span>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">
+          <button class="btn btn-primary" id="btn-share" onclick="startSharing()">
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
+            Partager l'écran
+          </button>
+          <button class="btn btn-ghost" id="btn-stop" onclick="stopSharing()" style="display:none">
+            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+            Arrêter
+          </button>
+          <button class="btn btn-ghost btn-sm" onclick="regenCode()">
+            ↻ Nouveau code
+          </button>
+        </div>
+
+        <div class="preview-wrap" id="preview-wrap">
+          <div class="preview-overlay" id="preview-placeholder">
+            <svg width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
+            <span>L'aperçu apparaîtra ici</span>
+          </div>
+          <video id="pc-preview" autoplay muted playsinline style="display:none"></video>
+          <div id="remote-cursor" style="display:none">
+            <svg viewBox="0 0 22 22" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M4 2L4 18L8 14L11 20L13.5 19L10.5 13L16 13L4 2Z" fill="#00e5ff" stroke="#004455" stroke-width="1"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Comment ça fonctionne</div>
+        <div class="steps">
+          <div class="step">
+            <div class="step-num">1</div>
+            <div class="step-text"><strong>Lancez le partage d'écran</strong> — choisissez un onglet, une fenêtre ou l'écran entier</div>
+          </div>
+          <div class="step">
+            <div class="step-num">2</div>
+            <div class="step-text"><strong>Sur votre smartphone</strong>, ouvrez cette même page et entrez le code à 6 caractères</div>
+          </div>
+          <div class="step">
+            <div class="step-num">3</div>
+            <div class="step-text"><strong>Visualisez et interagissez</strong> — le curseur s'affiche en temps réel sur la prévisualisation PC</div>
+          </div>
+        </div>
+        <div class="notice">
+          <span class="notice-icon">⚠</span>
+          <div>Le curseur s'affiche visuellement sur la prévisualisation. Pour un contrôle complet du système (clic OS, frappe clavier), un agent natif est nécessaire. La visualisation d'écran et la navigation web sont pleinement fonctionnelles.</div>
+        </div>
+      </div>
+
+    </div><!-- /panel-pc -->
+
+    <!-- ══════════════════════════════════ PHONE PANEL ══ -->
+    <div class="panel" id="panel-phone">
+
+      <div class="card">
+        <div class="card-title">Entrez le code PC</div>
+        <p style="font-size:13px;color:var(--text-dim);margin-bottom:4px;">Saisissez le code affiché sur l'écran de votre PC.</p>
+        <div class="code-input-row" id="code-inputs">
+          <!-- 6 inputs injected by JS -->
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="btn btn-primary" id="btn-connect" onclick="connectPhone()">
+            <span id="connect-label">Connecter</span>
+            <span id="connect-spinner" class="spin" style="display:none"></span>
+          </button>
+          <button class="btn btn-ghost" onclick="clearCode()">Effacer</button>
+        </div>
+        <div class="status-bar idle" id="phone-status" style="margin-top:16px">
+          <div class="status-dot"></div>
+          <span id="phone-status-text">Prêt — entrez le code puis connectez</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Conseils</div>
+        <div class="steps">
+          <div class="step">
+            <div class="step-num">1</div>
+            <div class="step-text"><strong>Sur le PC</strong>, lancez le partage d'écran et notez le code à 6 caractères</div>
+          </div>
+          <div class="step">
+            <div class="step-num">2</div>
+            <div class="step-text"><strong>Tapez touche par touche</strong> ou collez le code dans les cases ci-dessus</div>
+          </div>
+          <div class="step">
+            <div class="step-num">3</div>
+            <div class="step-text"><strong>Touchez l'écran</strong> pour déplacer le curseur sur le PC — utilisez la barre d'outils pour scroller ou taper du texte</div>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /panel-phone -->
+
+  </main>
+</div><!-- /app -->
+
+<!-- ══════════════════════════════════ PHONE VIEWER ══ -->
+<div id="phone-viewer">
+  <video id="remote-video" autoplay playsinline muted></video>
+  <div class="phone-toolbar">
+    <button class="tool-btn" onclick="toolScroll('up')">
+      <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg>
+      Haut
+    </button>
+    <button class="tool-btn" onclick="toolScroll('down')">
+      <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 9l-7 7-7-7"/></svg>
+      Bas
+    </button>
+    <button class="tool-btn" onclick="openKeyboard()">
+      <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>
+      Clavier
+    </button>
+    <button class="tool-btn" onclick="toolRefresh()">
+      <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+      Synchro
+    </button>
+    <button class="tool-btn" style="color:var(--red)" onclick="disconnectPhone()">
+      <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10 14l-2-2m0 0l-2-2m2 2l-2 2m2-2l2-2m7-2v-.5A2.5 2.5 0 0014.5 7h-5A2.5 2.5 0 007 9.5V14m14 0v.5A2.5 2.5 0 0118.5 17h-5A2.5 2.5 0 0111 14.5V10"/><path d="M18 2l4 4-4 4"/></svg>
+      Quitter
+    </button>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════ KEYBOARD OVERLAY ══ -->
+<div id="kb-overlay">
+  <div class="kb-card">
+    <div class="kb-title">// Saisie clavier → PC</div>
+    <input id="kb-input" type="text" placeholder="Tapez votre texte ici…" autocomplete="off" spellcheck="false" />
+    <div class="kb-actions">
+      <button class="btn btn-primary" onclick="sendKeyboard()">Envoyer ↵</button>
+      <button class="btn btn-ghost" onclick="closeKeyboard()">Fermer</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═════════════════════════════════════════════════════════════
+//  STATE
+// ═════════════════════════════════════════════════════════════
+let currentMode = 'pc';
+let peer        = null;
+let dataConn    = null;
+let mediaConn   = null;
+let screenStream = null;
+let currentCode  = '';
+let isSharing    = false;
+
+// ─── UTILS ────────────────────────────────────────────────────
+function generateCode() {
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i++)
+    code += chars[Math.floor(Math.random() * chars.length)];
+  return code;
+}
+
+function peerId(code) { return 'rlnk-' + code.toLowerCase(); }
+
+// ─── MODE SWITCHING ────────────────────────────────────────────
+function switchMode(mode) {
+  currentMode = mode;
+  document.getElementById('panel-pc').classList.toggle('active', mode === 'pc');
+  document.getElementById('panel-phone').classList.toggle('active', mode === 'phone');
+  document.getElementById('btn-pc').classList.toggle('active', mode === 'pc');
+  document.getElementById('btn-phone').classList.toggle('active', mode === 'phone');
+  if (mode === 'phone') buildCodeInputs();
+}
+
+function autoDetectMode() {
+  const mobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth < 768;
+  if (mobile) {
+    // Check URL param
+    const urlCode = new URLSearchParams(location.search).get('code');
+    switchMode('phone');
+    if (urlCode) prefillCode(urlCode);
+  }
+}
+
+// ═════════════════════════════════════════════════════════════
+//  PC MODE
+// ═════════════════════════════════════════════════════════════
+function initPCMode() {
+  currentCode = generateCode();
+  renderCode(currentCode);
+  buildQR(currentCode);
+  initPCPeer(currentCode);
+}
+
+function renderCode(code) {
+  const el = document.getElementById('pc-code-display');
+  el.innerHTML = code.split('').map((c, i) =>
+    `<div class="code-char" id="cc${i}">${c}</div>`
+  ).join('');
+}
+
+function buildQR(code) {
+  const qrEl = document.getElementById('qr-container');
+  qrEl.innerHTML = '';
+  const url = location.href.split('?')[0] + '?code=' + code;
+  try {
+    new QRCode(qrEl, {
+      text: url, width: 140, height: 140,
+      colorDark: '#00e5ff', colorLight: '#0c1525',
+      correctLevel: QRCode.CorrectLevel.M
+    });
+  } catch(e) {
+    qrEl.innerHTML = `<div style="width:140px;height:140px;display:grid;place-items:center;font-size:11px;color:var(--text-dim);text-align:center;padding:8px">QR non disponible<br><br><small>${code}</small></div>`;
+  }
+}
+
+function initPCPeer(code) {
+  setPCStatus('idle', '🔄 Initialisation du serveur de signalisation…');
+  
+  if (peer) { try { peer.destroy(); } catch(e){} }
+
+  peer = new Peer(peerId(code), {
+    config: {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:global.stun.twilio.com:3478' }
+      ]
+    }
+  });
+
+  peer.on('open', () => {
+    setPCStatus('waiting', '⌛ En attente d\'un smartphone… Code: ' + code);
+  });
+
+  peer.on('connection', (conn) => {
+    dataConn = conn;
+    setPCStatus('waiting', '📱 Smartphone détecté, démarrage du flux…');
+    conn.on('data', handlePCData);
+    conn.on('close', () => {
+      setPCStatus('idle', '📴 Smartphone déconnecté');
+      hideRemoteCursor();
+    });
+    // If already sharing, call the phone
+    if (isSharing && screenStream) {
+      callPhone();
+    } else {
+      // Ask to start sharing if not yet
+      setPCStatus('waiting', '📱 Connecté — cliquez "Partager l\'écran" pour commencer');
+    }
+  });
+
+  peer.on('error', (err) => {
+    const msg = err.type === 'unavailable-id'
+      ? '⚠ Code déjà utilisé, génération d\'un nouveau…'
+      : '⚠ Erreur réseau: ' + err.message;
+    setPCStatus('error', msg);
+    if (err.type === 'unavailable-id') setTimeout(regenCode, 1200);
+  });
+}
+
+function callPhone() {
+  if (!dataConn || !screenStream) return;
+  mediaConn = peer.call(dataConn.peer, screenStream);
+  mediaConn.on('error', e => console.warn('call error', e));
+  setPCStatus('connected', '✅ Flux en cours — ' + currentCode);
+}
+
+async function startSharing() {
+  try {
+    document.getElementById('btn-share').disabled = true;
+    document.getElementById('btn-share').innerHTML = '<span class="spin"></span> Partage en cours…';
+
+    screenStream = await navigator.mediaDevices.getDisplayMedia({
+      video: { cursor: 'always', frameRate: { ideal: 30, max: 60 } },
+      audio: false
+    });
+
+    isSharing = true;
+    const previewVideo = document.getElementById('pc-preview');
+    previewVideo.srcObject = screenStream;
+    previewVideo.style.display = 'block';
+    document.getElementById('preview-placeholder').style.display = 'none';
+    document.getElementById('btn-stop').style.display = 'inline-flex';
+    document.getElementById('btn-share').style.display = 'none';
+
+    screenStream.getVideoTracks()[0].addEventListener('ended', stopSharing);
+
+    if (dataConn && dataConn.open) {
+      callPhone();
+    } else {
+      setPCStatus('waiting', '⌛ Écran partagé — en attente du smartphone…');
+    }
+  } catch(e) {
+    setPCStatus('error', '⚠ Partage annulé ou refusé: ' + e.message);
+    document.getElementById('btn-share').disabled = false;
+    document.getElementById('btn-share').innerHTML = `<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg> Partager l'écran`;
+  }
+}
+
+function stopSharing() {
+  if (screenStream) { screenStream.getTracks().forEach(t => t.stop()); screenStream = null; }
+  if (mediaConn) { try { mediaConn.close(); } catch(e){} mediaConn = null; }
+  isSharing = false;
+  const v = document.getElementById('pc-preview');
+  v.srcObject = null; v.style.display = 'none';
+  document.getElementById('preview-placeholder').style.display = 'flex';
+  document.getElementById('btn-stop').style.display = 'none';
+  document.getElementById('btn-share').style.display = 'inline-flex';
+  document.getElementById('btn-share').disabled = false;
+  document.getElementById('btn-share').innerHTML = `<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg> Partager l'écran`;
+  setPCStatus('idle', '⏹ Partage arrêté');
+  hideRemoteCursor();
+}
+
+function regenCode() {
+  stopSharing();
+  initPCMode();
+}
+
+// ─── PC DATA HANDLER ──────────────────────────────────────────
+function handlePCData(data) {
+  if (!data || !data.type) return;
+  const wrap = document.getElementById('preview-wrap');
+  const video = document.getElementById('pc-preview');
+  if (!video || video.style.display === 'none') return;
+
+  const rect = video.getBoundingClientRect();
+  const wrapRect = wrap.getBoundingClientRect();
+  const x = rect.left - wrapRect.left + data.x * rect.width;
+  const y = rect.top  - wrapRect.top  + data.y * rect.height;
+
+  const cursor = document.getElementById('remote-cursor');
+  cursor.style.display = 'block';
+  cursor.style.left = x + 'px';
+  cursor.style.top  = y + 'px';
+
+  if (data.type === 'tap') {
+    const ripple = document.createElement('div');
+    ripple.className = 'click-ripple';
+    ripple.style.left = x + 'px';
+    ripple.style.top  = y + 'px';
+    wrap.appendChild(ripple);
+    setTimeout(() => ripple.remove(), 600);
+  }
+
+  if (data.type === 'keyboard') {
+    showKeyIndicator(data.text);
+  }
+  if (data.type === 'scroll') {
+    showScrollIndicator(data.dir);
+  }
+}
+
+function showKeyIndicator(text) {
+  const el = document.createElement('div');
+  el.style.cssText = `position:absolute;top:10px;right:10px;background:rgba(0,229,255,.15);
+    border:1px solid var(--cyan);color:var(--cyan);font-family:var(--mono);font-size:13px;
+    padding:6px 12px;border-radius:6px;pointer-events:none;z-index:20;
+    animation:fadeInUp .2s ease both;`;
+  el.textContent = '⌨ ' + (text.length > 20 ? text.slice(0,20)+'…' : text);
+  document.getElementById('preview-wrap').appendChild(el);
+  setTimeout(() => el.remove(), 2000);
+}
+
+function showScrollIndicator(dir) {
+  const el = document.createElement('div');
+  el.style.cssText = `position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+    background:rgba(0,229,255,.12);border:1px solid var(--cyan);color:var(--cyan);
+    font-family:var(--mono);font-size:22px;padding:10px 18px;border-radius:8px;
+    pointer-events:none;z-index:20;animation:fadeInUp .15s ease both;`;
+  el.textContent = dir === 'up' ? '↑ Scroll' : '↓ Scroll';
+  document.getElementById('preview-wrap').appendChild(el);
+  setTimeout(() => el.remove(), 700);
+}
+
+function hideRemoteCursor() {
+  document.getElementById('remote-cursor').style.display = 'none';
+}
+
+// ─── STATUS HELPERS ────────────────────────────────────────────
+function setPCStatus(state, text) {
+  const bar = document.getElementById('pc-status');
+  bar.className = 'status-bar ' + state;
+  document.getElementById('pc-status-text').textContent = text;
+}
+
+// ═════════════════════════════════════════════════════════════
+//  PHONE MODE
+// ═════════════════════════════════════════════════════════════
+function buildCodeInputs() {
+  const row = document.getElementById('code-inputs');
+  if (row.children.length === 6) return;
+  row.innerHTML = '';
+  for (let i = 0; i < 6; i++) {
+    const inp = document.createElement('input');
+    inp.type = 'text'; inp.maxLength = 1;
+    inp.className = 'code-input-char';
+    inp.id = 'ci' + i;
+    inp.setAttribute('autocomplete', 'off');
+    inp.setAttribute('spellcheck', 'false');
+    inp.addEventListener('input', e => {
+      const v = e.target.value.replace(/[^a-zA-Z0-9]/g, '');
+      e.target.value = v.toUpperCase().slice(-1);
+      if (v && i < 5) document.getElementById('ci'+(i+1)).focus();
+    });
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Backspace' && !e.target.value && i > 0)
+        document.getElementById('ci'+(i-1)).focus();
+      if (e.key === 'Enter') connectPhone();
+    });
+    inp.addEventListener('paste', e => {
+      e.preventDefault();
+      const paste = (e.clipboardData || window.clipboardData).getData('text').toUpperCase().replace(/[^A-Z0-9]/g,'');
+      paste.slice(0,6).split('').forEach((c, idx) => {
+        const el = document.getElementById('ci'+idx);
+        if (el) el.value = c;
+      });
+    });
+    row.appendChild(inp);
+  }
+}
+
+function prefillCode(code) {
+  buildCodeInputs();
+  code.toUpperCase().slice(0,6).split('').forEach((c, i) => {
+    const el = document.getElementById('ci'+i);
+    if (el) el.value = c;
+  });
+}
+
+function getTypedCode() {
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    const el = document.getElementById('ci'+i);
+    code += el ? (el.value || '') : '';
+  }
+  return code;
+}
+
+function clearCode() {
+  for (let i = 0; i < 6; i++) {
+    const el = document.getElementById('ci'+i);
+    if (el) el.value = '';
+  }
+  document.getElementById('ci0').focus();
+}
+
+function connectPhone() {
+  const code = getTypedCode();
+  if (code.length < 6) {
+    setPhoneStatus('error', '⚠ Entrez les 6 caractères du code');
+    return;
+  }
+
+  document.getElementById('connect-label').textContent = 'Connexion…';
+  document.getElementById('connect-spinner').style.display = 'inline-block';
+  document.getElementById('btn-connect').disabled = true;
+
+  setPhoneStatus('waiting', '🔄 Connexion au serveur de signalisation…');
+
+  if (peer) { try { peer.destroy(); } catch(e){} }
+
+  peer = new Peer({
+    config: {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ]
+    }
+  });
+
+  peer.on('open', () => {
+    setPhoneStatus('waiting', '🔄 Connexion au PC…');
+    dataConn = peer.connect(peerId(code));
+
+    dataConn.on('open', () => {
+      setPhoneStatus('connected', '✅ Connecté au PC — en attente du flux vidéo…');
+    });
+
+    dataConn.on('error', e => {
+      setPhoneStatus('error', '⚠ Erreur de données: ' + e.message);
+      resetConnectBtn();
+    });
+
+    dataConn.on('close', () => {
+      setPhoneStatus('idle', '📴 PC déconnecté');
+      closePhoneViewer();
+      resetConnectBtn();
+    });
+  });
+
+  peer.on('call', (call) => {
+    call.answer();
+    mediaConn = call;
+    call.on('stream', (stream) => {
+      const v = document.getElementById('remote-video');
+      v.srcObject = stream;
+      v.play().catch(()=>{});
+      openPhoneViewer();
+      setPhoneStatus('connected', '✅ Flux vidéo actif');
+    });
+    call.on('close', () => {
+      closePhoneViewer();
+      setPhoneStatus('idle', '📴 Flux terminé');
+    });
+  });
+
+  peer.on('error', (err) => {
+    const msg = err.type === 'peer-unavailable'
+      ? '⚠ PC introuvable — vérifiez le code et le partage d\'écran'
+      : '⚠ ' + err.message;
+    setPhoneStatus('error', msg);
+    resetConnectBtn();
+  });
+
+  // Timeout
+  setTimeout(() => {
+    if (!mediaConn) {
+      const s = document.getElementById('phone-status');
+      if (s.classList.contains('waiting')) {
+        setPhoneStatus('error', '⌛ Timeout — assurez-vous que le PC partage son écran');
+        resetConnectBtn();
+      }
+    }
+  }, 18000);
+}
+
+function resetConnectBtn() {
+  document.getElementById('connect-label').textContent = 'Connecter';
+  document.getElementById('connect-spinner').style.display = 'none';
+  document.getElementById('btn-connect').disabled = false;
+}
+
+function setPhoneStatus(state, text) {
+  const bar = document.getElementById('phone-status');
+  bar.className = 'status-bar ' + state;
+  document.getElementById('phone-status-text').textContent = text;
+}
+
+// ─── PHONE VIEWER ──────────────────────────────────────────────
+function openPhoneViewer() {
+  const viewer = document.getElementById('phone-viewer');
+  viewer.classList.add('show');
+  bindTouchEvents();
+}
+
+function closePhoneViewer() {
+  document.getElementById('phone-viewer').classList.remove('show');
+}
+
+function disconnectPhone() {
+  closePhoneViewer();
+  if (dataConn) { try { dataConn.close(); } catch(e){} dataConn = null; }
+  if (mediaConn) { try { mediaConn.close(); } catch(e){} mediaConn = null; }
+  if (peer) { try { peer.destroy(); } catch(e){} peer = null; }
+  resetConnectBtn();
+  setPhoneStatus('idle', 'Déconnecté — entrez un code pour reconnecter');
+}
+
+// ─── TOUCH EVENTS ──────────────────────────────────────────────
+let touchTimer = null;
+let lastTouchPos = null;
+
+function bindTouchEvents() {
+  const video = document.getElementById('remote-video');
+  video.addEventListener('touchstart', onTouchStart, { passive: false });
+  video.addEventListener('touchmove',  onTouchMove,  { passive: false });
+  video.addEventListener('touchend',   onTouchEnd,   { passive: false });
+}
+
+function getTouchRatio(touch, el) {
+  const rect = el.getBoundingClientRect();
+  return {
+    x: Math.max(0, Math.min(1, (touch.clientX - rect.left) / rect.width)),
+    y: Math.max(0, Math.min(1, (touch.clientY - rect.top)  / rect.height))
+  };
+}
+
+function onTouchStart(e) {
+  e.preventDefault();
+  const t = e.touches[0];
+  const r = getTouchRatio(t, this);
+  lastTouchPos = r;
+  touchTimer = setTimeout(() => { touchTimer = null; }, 300);
+  sendData({ type: 'move', ...r });
+  spawnTouchDot(t.clientX, t.clientY);
+}
+
+function onTouchMove(e) {
+  e.preventDefault();
+  const t = e.touches[0];
+  const r = getTouchRatio(t, this);
+  lastTouchPos = r;
+  sendData({ type: 'move', ...r });
+}
+
+function onTouchEnd(e) {
+  e.preventDefault();
+  if (touchTimer !== null && lastTouchPos) {
+    clearTimeout(touchTimer);
+    touchTimer = null;
+    sendData({ type: 'tap', ...lastTouchPos });
+  }
+}
+
+function spawnTouchDot(cx, cy) {
+  const dot = document.createElement('div');
+  dot.className = 'touch-dot';
+  dot.style.left = cx + 'px';
+  dot.style.top  = cy + 'px';
+  document.body.appendChild(dot);
+  setTimeout(() => dot.remove(), 450);
+}
+
+// ─── PHONE TOOLS ──────────────────────────────────────────────
+function toolScroll(dir) {
+  sendData({ type: 'scroll', dir });
+}
+
+function toolRefresh() {
+  if (mediaConn) {
+    const v = document.getElementById('remote-video');
+    if (v.srcObject) { v.srcObject = v.srcObject; }
+  }
+}
+
+// ─── KEYBOARD ─────────────────────────────────────────────────
+function openKeyboard() {
+  document.getElementById('kb-overlay').classList.add('show');
+  setTimeout(() => document.getElementById('kb-input').focus(), 200);
+}
+
+function closeKeyboard() {
+  document.getElementById('kb-overlay').classList.remove('show');
+  document.getElementById('kb-input').value = '';
+}
+
+function sendKeyboard() {
+  const text = document.getElementById('kb-input').value;
+  if (!text.trim()) { closeKeyboard(); return; }
+  sendData({ type: 'keyboard', text });
+  closeKeyboard();
+}
+
+document.getElementById('kb-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') sendKeyboard();
+});
+
+// ─── SEND DATA ─────────────────────────────────────────────────
+function sendData(obj) {
+  if (dataConn && dataConn.open) {
+    try { dataConn.send(obj); } catch(e) {}
+  }
+}
+
+// ═════════════════════════════════════════════════════════════
+//  INIT
+// ═════════════════════════════════════════════════════════════
+window.addEventListener('DOMContentLoaded', () => {
+  autoDetectMode();
+  initPCMode();
+  buildCodeInputs();
+
+  // If URL has a code param, switch to phone and prefill
+  const urlCode = new URLSearchParams(location.search).get('code');
+  if (urlCode) {
+    switchMode('phone');
+    prefillCode(urlCode);
+  }
+});
+</script>
+</body>
+</html>
